@@ -9,7 +9,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 
-const VERSAO = "rf-estudio-v13";   // v13: adesivo (selo do Rodavia 360 no peito do Ravi, seguindo o movimento) sobre o video original
+const VERSAO = "rf-estudio-v14";   // v14 (01/12/2026, RFL v941): FOTO COM MUSICA das Campanhas -- trilha.inicio (comeca a musica no trecho escolhido), cena zoom_max (zoom suave na arte) e sem_cor (nao mexe na cor da arte pronta)
+// v13 anterior:   // v13: adesivo (selo do Rodavia 360 no peito do Ravi, seguindo o movimento) sobre o video original
 // v12:   // v12 (RFL v893): versao leve 720p para assistir no app (o Full HD fica para baixar/publicar)
 //   // v11.1: v11.1: teto de 6 Mbps no video final (cenas de IA em 1080p passavam de 50 MB e o envio era recusado)
 //   // v11: v11 (RFL v893): tira quadro preto no comeco/fim dos videos de IA e procura preto no video pronto (revisor)
@@ -522,12 +523,12 @@ async function render(rec, dir, prog) {
         vf = `[0:v]setpts=(PTS-STARTPTS)/${vel},fps=${FPS},${pre},eq=contrast=1.05:saturation=1.08,tpad=stop_mode=clone:stop_duration=${dur},trim=duration=${dur},setsar=1,format=yuv420p[v]`;
         await run("ffmpeg", [...args, "-filter_complex", vf, "-map", "[v]", "-an", ...enc, fundo]);
       } else {
-        const Z = 0.13, zexp = mov === "zoom_out" ? `${1 + Z}-${Z}*on/${N}` : (mov === "nenhum" || mov === "rolar" ? "1" : `1+${Z}*on/${N}`);
+        const Z = c.zoom_max != null && isFinite(Number(c.zoom_max)) ? Math.max(0, Math.min(0.25, Number(c.zoom_max))) : 0.13, zexp = mov === "zoom_out" ? `${1 + Z}-${Z}*on/${N}` : (mov === "nenhum" || mov === "rolar" ? "1" : `1+${Z}*on/${N}`);
         const xexp = mov === "pan_dir" ? `(iw-iw/zoom)*on/${N}` : mov === "pan_esq" ? `(iw-iw/zoom)*(1-on/${N})` : `(iw-iw/zoom)/2`;
         const yexp = `(ih-ih/zoom)/2`;
         const zoom = (mov === "nenhum" || mov === "rolar") ? "" : `,scale=${Math.round(W * 1.5 / 2) * 2}:${Math.round(H * 1.5 / 2) * 2}:flags=bicubic,zoompan=z='${zexp}':x='${xexp}':y='${yexp}':d=1:s=${W}x${H}:fps=${FPS}`;
         const pan = (mov === "pan_dir" || mov === "pan_esq") ? "" : "";
-        vf = `[0:v]${pre},eq=contrast=1.05:saturation=1.08${zoom}${pan},trim=duration=${dur},setsar=1,format=yuv420p[v]`;
+        vf = `[0:v]${pre}${c.sem_cor ? "" : ",eq=contrast=1.05:saturation=1.08"}${zoom}${pan},trim=duration=${dur},setsar=1,format=yuv420p[v]`;   // v14: sem_cor
         if ((mov === "pan_dir" || mov === "pan_esq") && modo === "cobrir") vf = vf.replace(`zoompan=z='${zexp}'`, `zoompan=z='1.12'`);
         await run("ffmpeg", ["-y", "-v", "error", "-loop", "1", "-framerate", String(FPS), "-t", String(dur), "-i", c._arq, "-filter_complex", vf, "-map", "[v]", ...enc, "-t", String(dur), fundo]);
       }
@@ -609,7 +610,8 @@ async function render(rec, dir, prog) {
   const vozes = [];
   narr.forEach((n, j) => { const at = Math.abs(n.vel - 1) > 0.01 ? `atempo=${n.vel.toFixed(3)},` : ""; fc += `[${n.idx}:a]${at}aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(n.ini * 1000)}|${Math.round(n.ini * 1000)},volume=${Number(rec.volume_voz || 1).toFixed(2)}[n${j}];`; vozes.push(`[n${j}]`); });
   const trilha = trilhaArq;
-  if (trilha) ins.push("-stream_loop", "-1", "-i", trilha);
+  const tIni = Math.max(0, Number(rec.trilha && rec.trilha.inicio) || 0);   // v14
+  if (trilha) ins.push(...(tIni > 0 ? ["-ss", tIni.toFixed(2)] : []), "-stream_loop", "-1", "-i", trilha);
   const ti = trilha ? nIn++ : -1;
   // v9: som na passagem (whoosh ou batida) -- gerado aqui mesmo, sem arquivo de terceiros
   let si = -1;
