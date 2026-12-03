@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="rf-sistema" content="RFL">
+<meta name="rf-sistema-nome" content="rf-logistica-app — autorização de IA (OAuth)">
+<meta name="rf-versao" content="oauth-v1">
+<meta name="rf-data" content="2026-12-02">
+<title>RF Sistema — Autorizar acesso de IA</title>
+<!-- oauth-v1 (02/12/2026): tela de autorização do servidor OAuth 2.1 do Supabase Auth. Uma IA (ChatGPT/Joana, Claude) pede acesso
+     ao servidor MCP do RF (ex.: mcp-estudio). A pessoa entra com o login do RF e aprova ou nega. Quem pode usar cada servidor MCP
+     é decidido no banco (mcp_acessos), não aqui. -->
+<style>
+  body{margin:0;background:#000;color:#eee;font-family:Arial,Helvetica,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
+  .card{width:min(440px,92vw);background:#0d0d0d;border:1px solid #D4A017;border-radius:12px;padding:22px;box-sizing:border-box}
+  h1{color:#D4A017;font-size:20px;margin:0 0 4px}
+  .sub{color:#999;font-size:13px;margin-bottom:16px}
+  label{display:block;font-size:13px;color:#ccc;margin:10px 0 4px}
+  input{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px solid #333;border-radius:6px;padding:10px;font-size:15px}
+  button{width:100%;margin-top:12px;padding:11px;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer;border:1px solid #D4A017}
+  .ouro{background:#D4A017;color:#111}.esc{background:#161616;color:#eee;border-color:#3a3a3a}
+  .box{background:#111;border:1px solid #2a2a2a;border-radius:8px;padding:12px;font-size:13.5px;line-height:1.5;margin:10px 0}
+  .msg{color:#D4A017;font-size:13px;margin-top:10px;min-height:18px}
+  .rod{color:#666;font-size:11px;margin-top:14px;text-align:center}
+</style>
+</head>
+<body>
+<div class="card" id="c"><h1>RF Sistema</h1><div class="sub">Carregando…</div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+var SISTEMA = { codigo: "RFL", nome: "oauth-consent", versao: "oauth-v1" };
+try { console.log("%cRFL oauth-v1 — autorização de IA", "color:#D4A017"); } catch (e) {}
+var SB = window.supabase.createClient("https://dpqgqgjhydrztouxscad.supabase.co", "sb_publishable_Scb-okYOQBfphOTs9jtxyg_B6-iG_kv");
+var AID = new URLSearchParams(location.search).get("authorization_id");
+var C = document.getElementById("c");
+function esc(x){return String(x==null?"":x).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function tela(h){ C.innerHTML = '<h1>RF Sistema</h1>' + h + '<div class="rod">Autorização de acesso de IA · RFL oauth-v1</div>'; }
+function msg(t){ var m=document.getElementById("m"); if(m) m.textContent=t||""; }
+function telaLogin(){
+  tela('<div class="sub">Uma inteligência artificial pediu acesso ao RF Sistema. Entre com o seu login do RF para continuar.</div>'
+    + '<label>E-mail</label><input id="e" type="email" autocomplete="username">'
+    + '<label>Senha</label><input id="s" type="password" autocomplete="current-password">'
+    + '<button class="ouro" onclick="entrar()">Entrar</button><div class="msg" id="m"></div>');
+}
+function entrar(){
+  var e=document.getElementById("e").value.trim(), s=document.getElementById("s").value;
+  if(!e||!s) return msg("Preencha e-mail e senha.");
+  msg("Entrando…");
+  SB.auth.signInWithPassword({email:e,password:s}).then(function(r){ if(r.error) return msg("Não entrou: " + r.error.message); carregar(); });
+}
+function carregar(){
+  if(!AID){ tela('<div class="box">Esta página só abre a partir de um pedido de acesso de IA (falta o código da autorização).</div>'); return; }
+  SB.auth.getSession().then(function(r){
+    var ses=r.data&&r.data.session; if(!ses) return telaLogin();
+    SB.auth.oauth.getAuthorizationDetails(AID).then(function(d){
+      if(d.error) return tela('<div class="box">Não foi possível ler o pedido: ' + esc(d.error.message) + '</div><button class="esc" onclick="sair()">Entrar com outro login</button>');
+      var x=d.data||{};
+      if(!x.authorization_id && x.redirect_url){ location.href=x.redirect_url; return; }
+      var cli=(x.client&&(x.client.name||x.client.client_name))||"Aplicativo de IA";
+      var esc0=String(x.scope||"").split(/\s+/).filter(Boolean);
+      tela('<div class="sub">Pedido de acesso</div>'
+        + '<div class="box"><b style="color:#D4A017;">' + esc(cli) + '</b> quer usar o RF Sistema em seu nome.<br><br>'
+        + 'Login: <b>' + esc(ses.user.email) + '</b><br>'
+        + (esc0.length?'Permissões pedidas: ' + esc(esc0.join(", ")) + '<br>':'')
+        + '<br>Ela só poderá usar as funções liberadas para o seu login (ex.: consultar o Estúdio e deixar sugestões pendentes). Tudo fica registrado e o acesso pode ser desligado a qualquer momento.</div>'
+        + '<button class="ouro" onclick="decidir(true)">✅ Autorizar</button>'
+        + '<button class="esc" onclick="decidir(false)">✖ Negar</button>'
+        + '<button class="esc" onclick="sair()" style="font-size:13px;">Entrar com outro login</button><div class="msg" id="m"></div>');
+    });
+  });
+}
+function decidir(sim){
+  msg(sim?"Autorizando…":"Negando…");
+  (sim?SB.auth.oauth.approveAuthorization(AID):SB.auth.oauth.denyAuthorization(AID)).then(function(r){
+    if(r.error) return msg("Erro: " + r.error.message);
+    var u=r.data&&(r.data.redirect_url||r.data.redirect_to); if(u) location.href=u; else msg("Pronto. Pode voltar para o aplicativo de IA.");
+  });
+}
+function sair(){ SB.auth.signOut().then(telaLogin); }
+carregar();
+</script>
+</body>
+</html>
