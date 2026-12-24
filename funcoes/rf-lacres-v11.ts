@@ -11,6 +11,8 @@ const limpo = (s) => String(s == null ? "" : s).replace(/[\u2013\u2014]/g, "-").
 const semCodigo = (s) => String(s || "").replace(/\s*\([^)]*\)\s*/g, "").trim();
 async function desenharDossie(D) {
   // D: { placa, motorista, rota, data, saida, ultima, kmPrev, feitas, total, trilha:[[lat,lng]], emitido, paradas:[{n,nome,local,chegada,saida,lat,lng,fotos:[{titulo,numero,em,bytes,mime,obs}],notas:[{ok,txt}]}] }
+  // tira posicao atrasada do rastreador (volta ao passado e retoma), que desenharia um vai e vem
+  { const g = (a, b) => dkm(a[0], a[1], b[0], b[1]), l = (D.trilha || []).filter((p, i, v) => !i || g(p, v[i - 1]) > 0.005), o = []; l.forEach((p, i) => { const a = o[o.length - 1], b = l[i + 1]; if (a && b && g(a, p) > 2 && g(a, p) + g(p, b) > 1.8 * g(a, b) + 1) return; o.push(p); }); D.trilha = o; }
   const pdf = await PDFDocument.create();
   pdf.setTitle("Dossiê da viagem " + D.placa + " " + D.data); pdf.setAuthor("RF Logística");
   const F = await pdf.embedFont(StandardFonts.Helvetica), B = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -51,63 +53,73 @@ async function desenharDossie(D) {
     });
   } else t("Sem posições do rastreador para desenhar o percurso.", M + 14, y - 24, 10, F, CINZA);
   y -= mh + 10;
-  const fw = 82, amp = [];
-  // v11 (24/12/2026, Renato): trechos separados, com seta de -> para
-  const seta = (x, yy, w, c) => { pg.drawLine({ start: { x, y: yy }, end: { x: x + w - 5, y: yy }, thickness: 1.8, color: c }); pg.drawLine({ start: { x: x + w - 7, y: yy + 4.5 }, end: { x: x + w, y: yy }, thickness: 1.8, color: c }); pg.drawLine({ start: { x: x + w - 7, y: yy - 4.5 }, end: { x: x + w, y: yy }, thickness: 1.8, color: c }); };
-  const faixa = (r, solta) => {
-    const h = 42, lw = 74; pg.drawRectangle({ x: M, y: y - h, width: W - 2 * M, height: h, color: PRETO, borderColor: OURO, borderWidth: 1.2 }); pg.drawRectangle({ x: M, y: y - h, width: lw, height: h, color: OURO });
-    const a = r.volta ? "RETORNO" : "TRECHO", b = r.volta ? "" : String(r.n); t(a, M + (lw - larg(a, 9.5, B)) / 2, y - (b ? 15 : 25), 9.5, B, PRETO); if (b) t(b, M + (lw - larg(b, 17, B)) / 2, y - 34, 17, B, PRETO);
-    const x = M + lw + 12, cabeT = W - M - 12 - x - 42; let sz = 12.5; while (sz > 9 && larg(r.de, sz, B) + larg(r.para, sz, B) > cabeT) sz -= 0.5; const de = cabe(r.de, sz, B, cabeT / 2), pa = cabe(r.para, sz, B, cabeT - larg(de, sz, B)), wd = larg(de, sz, B); t(de, x, y - 17, sz, B); seta(x + wd + 9, y - 12.8, 24, OURO); t(pa, x + wd + 42, y - 17, sz, B);
-    t(cabe(r.txt, 9.5, F, W - M - 12 - x), x, y - 33, 9.5, F, CINZA); y -= h;
-    if (!solta) { const cx = M + lw / 2; pg.drawLine({ start: { x: cx, y }, end: { x: cx, y: y - 8 }, thickness: 1.8, color: OURO }); for (const d of [-4.5, 4.5]) pg.drawLine({ start: { x: cx + d, y: y - 4 }, end: { x: cx, y: y - 9.5 }, thickness: 1.8, color: OURO }); y -= 11; } else y -= 10;
+  // v11 (24/12/2026, Renato): "tem que ficar claro cada trecho com suas fotos e particularidades". Cada trecho e um bloco: de -> para, foto da saida, mapa do pedaco, fotos da chegada e o que aconteceu nele.
+  const amp = [], LW = W - 2 * M, X0 = M + 14;
+  const seta = (x, yy, w, c, g = 1.8) => { pg.drawLine({ start: { x, y: yy }, end: { x: x + w - 1, y: yy }, thickness: g, color: c }); for (const d of [-4.5, 4.5]) pg.drawLine({ start: { x: x + w - 7, y: yy + d }, end: { x: x + w, y: yy }, thickness: g, color: c }); };
+  const fundo = (h) => { pg.drawRectangle({ x: M, y: y - h, width: LW, height: h, color: CARD }); pg.drawRectangle({ x: M, y: y - h, width: 4, height: h, color: OURO }); };
+  const faixa = (r, cont) => {
+    const h = 44, lw = 78; pg.drawRectangle({ x: M, y: y - h, width: LW, height: h, color: PRETO, borderColor: OURO, borderWidth: 1.2 }); pg.drawRectangle({ x: M, y: y - h, width: lw, height: h, color: OURO });
+    const a = r.volta ? "RETORNO" : "TRECHO", b = r.volta ? "" : String(r.n); t(a, M + (lw - larg(a, 10, B)) / 2, y - (b ? 15 : 26), 10, B, PRETO); if (b) t(b, M + (lw - larg(b, 19, B)) / 2, y - 36, 19, B, PRETO);
+    const x = M + lw + 12, mx = W - M - 12 - x - 42; let sz = 13; while (sz > 9 && larg(r.de, sz, B) + larg(r.para, sz, B) > mx) sz -= 0.5; const de = cabe(r.de, sz, B, Math.max(mx / 2, mx - larg(r.para, sz, B))), wd = larg(de, sz, B); t(de, x, y - 18, sz, B); seta(x + wd + 9, y - 13.6, 24, OURO); t(cabe(r.para, sz, B, mx - wd), x + wd + 42, y - 18, sz, B);
+    t(cabe(cont ? "Continuação" : r.txt, 9.5, F, W - M - 12 - x), x, y - 35, 9.5, F, CINZA); y -= h;
   };
-  for (const p of D.paradas) {
-    const fh = p.n === 0 && !p.fotos.some((f) => f.bytes) ? 44 : 118;
-    const tx = M + 48, tmax = W - 2 * M - 48 - 4 * fw - 46, linhas = []; for (const n of p.notas || []) for (const [i, l] of quebra(n.txt, 9.5, B, tmax - 12).entries()) linhas.push({ l, ok: n.ok, i });
-    const ch = Math.max(fh + 52, 62 + (p.local ? 12 : 0) + linhas.length * 13 + 12);
-    if (y - ch - (p.trecho ? 53 : 0) < M + 2) nova();
-    if (p.trecho) faixa(p.trecho);
-    pg.drawRectangle({ x: M, y: y - ch, width: W - 2 * M, height: ch, color: CARD });
-    pg.drawCircle({ x: M + 24, y: y - 24, size: 13, color: OURO }); t(String(p.n), M + 24 - larg(String(p.n), 14, B) / 2, y - 29, 14, B, PRETO);
-    let l = y - 24; for (const z of quebra(semCodigo(p.nome), 13, B, tmax)) { t(cabe(z, 13, B, tmax), tx, l, 13, B); l -= 15; }
-    if (p.local) for (const z of quebra(p.local, 9, F, tmax)) { t(z, tx, l + 1, 9, F, CINZA); l -= 11; }
-    for (const z of p.n === 0 ? ["Saída " + hhBA(p.saida)] : p.chegada ? ["Chegada " + diaBA(p.chegada) + " " + hhBA(p.chegada)].concat(p.saida ? ["Saída " + diaBA(p.saida) + " " + hhBA(p.saida)] : []) : ["Sem chegada registrada"]) { t(z, tx, l, 10.5); l -= 13; }
-    if (p.lat != null) t(Number(p.lat).toFixed(5) + ", " + Number(p.lng).toFixed(5), tx, l, 9.5, F, CINZA); l -= 16;
-    for (const z of linhas) { if (z.i === 0) { if (z.ok) { pg.drawLine({ start: { x: tx, y: l + 3.5 }, end: { x: tx + 3, y: l + 0.5 }, thickness: 1.4, color: OURO }); pg.drawLine({ start: { x: tx + 3, y: l + 0.5 }, end: { x: tx + 8.5, y: l + 7 }, thickness: 1.4, color: OURO }); } else t("!", tx + 2, l, 11, B, BR); } t(z.l, tx + 12, l, 9.5, B, z.ok ? OURO : BR); l -= 13; }
-    const fs = p.fotos; for (let i = 0; i < fs.length; i++) {
-      const f = fs[i], x = W - M - 12 - (fs.length - i) * fw - (fs.length - 1 - i) * 8, fy = y - 12 - fh; let img = null;
-      if (f.bytes) { try { img = /png/i.test(f.mime || "") ? await pdf.embedPng(f.bytes) : await pdf.embedJpg(f.bytes); } catch (_) { try { img = await pdf.embedPng(f.bytes); } catch (_) { img = null; } } }
-      if (img) amp.push({ img, p, f });
-      if (img) { pg.drawRectangle({ x, y: fy, width: fw, height: fh, color: PRETO }); const e = Math.min(fw / img.width, fh / img.height), iw = img.width * e, ih = img.height * e; pg.drawImage(img, { x: x + (fw - iw) / 2, y: fy + (fh - ih) / 2, width: iw, height: ih }); }
-      else { pg.drawRectangle({ x, y: fy, width: fw, height: fh, borderColor: BORDA, borderWidth: 1, borderDashArray: [4, 3] }); const s = f.bytes ? "foto não abriu" : "sem foto"; t(s, x + (fw - larg(s, 9.5)) / 2, fy + fh / 2 - 3, 9.5, F, CINZA); }
-      t(f.titulo, x, fy - 12, 9, B); const lac = /lacre/i.test(f.titulo); t(f.em ? (lac ? cabe(f.numero ? "nº " + f.numero : "nº ilegível", 8.5, F, fw) : hhBA(f.em)) : "não enviada", x, fy - 23, 8.5, F, CINZA); if (f.em && lac) t(f.semHora ? "sem horário" : hhBA(f.em), x, fy - 33, 8.5, F, CINZA);
-    }
-    y -= ch + (p.n ? 16 : 12);
+  const fotoEm = async (f, x, topo, fw, fh, r, onde) => {
+    let img = null; if (f.bytes) { try { img = /png/i.test(f.mime || "") ? await pdf.embedPng(f.bytes) : await pdf.embedJpg(f.bytes); } catch (_) { try { img = await pdf.embedPng(f.bytes); } catch (_) { img = null; } } }
+    if (img) { amp.push({ img, f, r, onde }); const e = Math.min(fw / img.width, fh / img.height), iw = img.width * e, ih = img.height * e; pg.drawRectangle({ x, y: topo - fh, width: fw, height: fh, color: PRETO }); pg.drawImage(img, { x: x + (fw - iw) / 2, y: topo - fh + (fh - ih) / 2, width: iw, height: ih }); }
+    else { pg.drawRectangle({ x, y: topo - fh, width: fw, height: fh, borderColor: BORDA, borderWidth: 1, borderDashArray: [4, 3] }); const z = f.bytes ? "foto não abriu" : "sem foto"; t(z, x + (fw - larg(z, 9.5)) / 2, topo - fh / 2 - 3, 9.5, F, CINZA); }
+    t(cabe(f.titulo, 9.5, B, fw + 6), x, topo - fh - 13, 9.5, B); const lac = /lacre/i.test(f.titulo), hr = f.semHora ? "sem horário" : hhBA(f.em); t(!f.em ? "não enviada" : lac ? (f.numero ? "nº " + f.numero : "nº ilegível") : hr, x, topo - fh - 25, 9, F, f.em && lac && f.numero ? OURO : CINZA); if (f.em && lac) t(hr, x, topo - fh - 36, 9, F, CINZA);
+  };
+  const mapinha = (seg, a, b, x, topo, w, h) => {
+    pg.drawRectangle({ x, y: topo - h, width: w, height: h, color: PRETO }); const ps = seg.concat([a, b].filter((p) => p.lat != null).map((p) => [p.lat, p.lng])); if (ps.length < 2) return;
+    const cf = Math.cos(ps[0][0] * Math.PI / 180), xs = ps.map((p) => p[1] * cf), ys = ps.map((p) => p[0]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), e = Math.min((w - 34) / Math.max(x1 - x0, 2e-3), (h - 34) / Math.max(y1 - y0, 2e-3));
+    const P = (p) => [x + w / 2 + (p[1] * cf - (x0 + x1) / 2) * e, topo - h / 2 + (p[0] - (y0 + y1) / 2) * e], pts = seg.map(P); let u = pts[0]; for (const q of pts.slice(1)) { if (Math.hypot(q[0] - u[0], q[1] - u[1]) < 1.2) continue; pg.drawLine({ start: { x: u[0], y: u[1] }, end: { x: q[0], y: q[1] }, thickness: 2, color: OURO, lineCap: LineCapStyle.Round }); u = q; }
+    const ac = [0]; for (let i = 1; i < pts.length; i++) ac.push(ac[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); const tot = ac[ac.length - 1] || 0, em = (d) => { let i = ac.findIndex((z) => z >= d); if (i < 1) i = 1; const f = (d - ac[i - 1]) / (ac[i] - ac[i - 1] || 1); return [0, 1].map((n) => pts[i - 1][n] + (pts[i][n] - pts[i - 1][n]) * f); };
+    if (tot > 30) for (const fr of tot > 90 ? [0.35, 0.7] : [0.52]) { const p1 = em(tot * fr - 5), c = em(tot * fr), p2 = em(tot * fr + 5), g = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]); for (const d of [2.6, -2.6]) pg.drawLine({ start: { x: c[0], y: c[1] }, end: { x: c[0] + 10 * Math.cos(g + d), y: c[1] + 10 * Math.sin(g + d) }, thickness: 2.4, color: BR, lineCap: LineCapStyle.Round }); }
+    for (const p of [a, b]) if (p.lat != null) { const q = P([p.lat, p.lng]), z = String(p.n); pg.drawCircle({ x: q[0], y: q[1], size: 8, color: OURO, borderColor: PRETO, borderWidth: 1.5 }); t(z, q[0] - larg(z, 9, B) / 2, q[1] - 3.2, 9, B, PRETO); }
+  };
+  // corta o percurso em pedacos: o primeiro ponto do rastreador que encosta em cada parada
+  const cortes = [0]; for (const p of D.paradas.slice(1)) { const de = cortes[cortes.length - 1]; let m = de, md = 1e9; for (let i = de; i < (D.trilha || []).length; i++) { const q = D.trilha[i], d = Math.hypot(q[0] - p.lat, (q[1] - p.lng) * Math.cos(p.lat * Math.PI / 180)) * 111; if (d < md - 0.02) { md = d; m = i; } if (md < 1.5 && d > md + 2) break; } cortes.push(m); }
+  const tw = LW - 92, lin = (x) => quebra(x.det + ". " + (x.motivo ? "Motivo: " + x.motivo.charAt(0).toUpperCase() + x.motivo.slice(1).replace(/\.$/, "") + (x.trecho ? ". Paradas no trecho: " + x.trecho : "") : x.trecho ? "Motivo não informado. Paradas no trecho: " + x.trecho : "Motivo não informado pelo motorista"), 9.5, F, tw);
+  const altItens = (l) => 24 + (l.length ? l.reduce((z, x) => z + 19 + lin(x).length * 12.5, 0) : 22);
+  const itens = (l, r) => {
+    if (y - 24 - (l.length ? 19 + lin(l[0]).length * 12.5 : 22) < M + 2) { nova(); faixa(r, true); }
+    fundo(24); pg.drawLine({ start: { x: X0, y: y - 3 }, end: { x: W - M - 12, y: y - 3 }, thickness: 0.7, color: BORDA }); t(r.volta ? "O QUE ACONTECEU NO RETORNO" : "O QUE ACONTECEU NESTE TRECHO", X0, y - 18, 9.5, B, OURO); y -= 24;
+    if (!l.length) { fundo(22); t("Sem atraso e sem parada fora do programado.", X0, y - 11, 10); y -= 22; return; }
+    for (const x of l) { const m = lin(x), h = 19 + m.length * 12.5; if (y - h < M + 2) { nova(); faixa(r, true); fundo(8); y -= 8; } fundo(h); t(x.dia, X0, y - 11, 9.5, B, OURO); t(hhBA(new Date(x.em).toISOString()), X0 + 32, y - 11, 9.5, F, CINZA); t(cabe(x.tipo + (x.onde ? " - " + x.onde : ""), 10.5, B, tw), M + 82, y - 11, 10.5, B); let yy = y - 24; for (const z of m) { t(z, M + 82, yy, 9.5, F, CINZA); yy -= 12.5; } y -= h; }
+  };
+  if (D.interResumo) { t(D.inter.length ? "Na viagem toda: " + D.interResumo : "Viagem sem atraso e sem parada fora do programado", M, y - 9, 10.5, B, OURO); y -= 22; }
+  const fw = 92, fh = 128, PS = D.paradas, pagH = H - 2 * M;
+  // se o primeiro trecho nao cabe na capa, a capa mostra o resumo de todos
+  const alt1 = 44 + 24 + fh + 42 + 33 + altItens((D.inter || []).filter((x) => x.tr === 1)) + 6;
+  if (PS.length > 1 && y - alt1 < M) {
+    t("RESUMO DOS TRECHOS", M, y - 14, 12, B, OURO); y -= 24;
+    for (const p of PS.slice(1)) { const r = p.trecho, n = (D.inter || []).filter((x) => x.tr === r.n).length, sit = [n ? (n === 1 ? "1 ocorrência" : n + " ocorrências") : "sem ocorrência", p.fotos.filter((f) => f.bytes).length + " de " + p.fotos.length + " fotos na parada"].join(" · "), h = 40; if (y - h < M) break;
+      fundo(h); pg.drawCircle({ x: X0 + 13, y: y - h / 2, size: 11, color: OURO }); t(String(r.n), X0 + 13 - larg(String(r.n), 12, B) / 2, y - h / 2 - 4.3, 12, B, PRETO); const wd = larg(r.de, 11.5, B); t(r.de, X0 + 34, y - 16, 11.5, B); seta(X0 + 34 + wd + 8, y - 12.2, 20, OURO); t(cabe(r.para, 11.5, B, W - M - 12 - (X0 + 34 + wd + 36)), X0 + 34 + wd + 36, y - 16, 11.5, B); t(cabe(r.txt + " · " + sit, 8.8, F, LW - 60), X0 + 34, y - 31, 8.8, F, CINZA); y -= h + 6; }
+    y = 0;
   }
-  if (D.volta) { if (y - 52 < M + 2) nova(); faixa(D.volta, true); }
-  // v10: intercorrencias (atrasos, paradas fora do programado, ocorrencias) com o motivo
-  if (D.inter) {
-    const IT = D.inter, cab = (cont) => { t("INTERCORRÊNCIAS" + (cont ? " (continuação)" : ""), M, y - 16, 14, B, OURO); if (!cont) { const r = D.interResumo || ""; t(r, W - M - larg(r, 10), y - 15, 10, F, CINZA); } y -= 26; };
-    const alt = (x) => 40 + quebra(x._m, 10, F, W - 2 * M - 74).length * 13;
-    for (const x of IT) x._m = x.motivo ? "Motivo: " + x.motivo.charAt(0).toUpperCase() + x.motivo.slice(1).replace(/\.$/, "") + (x.trecho ? ". Paradas no trecho: " + x.trecho : "") : x.trecho ? "Motivo do atraso não informado. Paradas no trecho: " + x.trecho : "Motivo não informado pelo motorista";
-    if (y - 26 - (IT.length ? alt(IT[0]) : 30) < M + 2) nova(); cab(false);
-    if (!IT.length) { pg.drawRectangle({ x: M, y: y - 30, width: W - 2 * M, height: 30, color: CARD }); t("Viagem sem atraso e sem parada fora do programado.", M + 14, y - 19, 10.5); y -= 38; }
-    for (const x of IT) {
-      const h = alt(x); if (y - h < M + 2) { nova(); cab(true); } pg.drawRectangle({ x: M, y: y - h, width: W - 2 * M, height: h, color: CARD }); pg.drawRectangle({ x: M, y: y - h, width: 3, height: h, color: x.motivo || x.tipo === "Pernoite" ? OURO : BR });
-      t(x.dia, M + 14, y - 17, 10.5, B, OURO); t(hhBA(new Date(x.em).toISOString()), M + 14, y - 31, 10, F, CINZA);
-      t(cabe(x.tipo + (x.onde ? " - " + x.onde : ""), 11, B, W - 2 * M - 150), M + 62, y - 17, 11, B); if (x.ond2) t(x.ond2, W - M - 12 - larg(x.ond2, 9, B), y - 17, 9, B, OURO); t(x.det, M + 62, y - 31, 10, F, CINZA);
-      let yy = y - 45; for (const z of quebra(x._m, 10, F, W - 2 * M - 74)) { t(z, M + 62, yy, 10, F, x.motivo ? BR : CINZA); yy -= 13; } y -= h + 6;
-    }
+  for (let i = 1; i < PS.length; i++) {
+    const a = PS[i - 1], p = PS[i], r = p.trecho, saiu = i === 1 ? a.fotos[0] : { ...a.fotos[1], titulo: "Lacre colocado" }, cheg = p.fotos[0], fach = p.fotos[2], cont = (D.inter || []).filter((x) => x.tr === i);
+    const notas = (p.notas || []).map((n) => ({ ok: n.ok, txt: /^Mesmo lacre/.test(n.txt) ? "Lacre chegou igual ao da saída" : n.txt.replace(/ d[ao] (saída|parada \d+)/, " do colocado na saída") }));
+    const alto = 44 + 24 + fh + 42 + 33 + altItens(cont) + 6; if (y - Math.min(alto, pagH) < M && (alto <= pagH || y - 330 < M)) nova(); faixa(r);
+    const xm = X0 + fw + 14, xc = W - M - 12 - 2 * fw - 12, wm = xc - 14 - xm, h1 = 24 + fh + 42; fundo(h1);
+    t("SAÍDA", X0, y - 15, 10, B, OURO); t("PERCURSO DO TRECHO", xm, y - 15, 10, B, OURO); t("CHEGADA", xc, y - 15, 10, B, OURO); const topo = y - 22;
+    await fotoEm(saiu, X0, topo, fw, fh, r, "saída de " + semCodigo(a.nome)); mapinha((D.trilha || []).slice(cortes[i - 1], cortes[i] + 1), a, p, xm, topo, wm, fh); await fotoEm(cheg, xc, topo, fw, fh, r, "chegada em " + semCodigo(p.nome)); await fotoEm(fach, xc + fw + 12, topo, fw, fh, r, semCodigo(p.nome));
+    const co = (q) => q.lat != null ? Number(q.lat).toFixed(5) + ", " + Number(q.lng).toFixed(5) : ""; t("De " + co(a), xm, topo - fh - 13, 9, F, CINZA); t("Para " + co(p), xm, topo - fh - 25, 9, F, CINZA); y -= h1;
+    const fica = p.chegada && p.saida ? (Date.parse(p.saida) - Date.parse(p.chegada)) / 6e4 : null, info = [p.chegada ? "Chegou " + diaBA(p.chegada) + " " + hhBA(p.chegada) : "Sem chegada registrada", p.saida ? "saiu " + diaBA(p.saida) + " " + hhBA(p.saida) : "", fica >= 0 && fica != null ? "ficou " + durTxt(fica) + " no local" : ""].filter(Boolean).join(" · ");
+    fundo(18 + (notas.length ? 15 : 0)); t(info, X0, y - 11, 10); if (notas.length) { let x = X0; for (const n of notas) { const yy = y - 26; if (n.ok) { pg.drawLine({ start: { x, y: yy + 3.5 }, end: { x: x + 3, y: yy + 0.5 }, thickness: 1.4, color: OURO }); pg.drawLine({ start: { x: x + 3, y: yy + 0.5 }, end: { x: x + 8.5, y: yy + 7 }, thickness: 1.4, color: OURO }); } else t("!", x + 2, yy, 11, B, BR); t(n.txt, x + 12, yy, 9.5, B, n.ok ? OURO : BR); x += 12 + larg(n.txt, 9.5, B) + 18; } } y -= 18 + (notas.length ? 15 : 0);
+    itens(cont, r); fundo(6); y -= 6 + 20;
   }
-  // v4: fotos ampliadas, 4 por pagina; romaneio fotografado em pe sai deitado, para dar para ler
+  const ul = PS[PS.length - 1], lv = PS.length > 1 && ul.fotos[1] && ul.fotos[1].bytes ? ul.fotos[1] : null, iv = (D.inter || []).filter((x) => x.tr === 0);
+  if (D.volta || lv || iv.length) { const r = D.volta || { volta: true, de: ul.nome ? semCodigo(ul.nome) : "", para: "Feira de Santana/BA", txt: ul.saida ? "Saiu " + diaBA(ul.saida) + " " + hhBA(ul.saida) : "" }; if (y - 44 - (lv ? 24 + fh + 42 : 0) - 60 < M) nova(); faixa(r); if (lv) { const h = 24 + fh + 42; fundo(h); t("SAÍDA", X0, y - 15, 10, B, OURO); await fotoEm({ ...lv, titulo: "Lacre colocado" }, X0, y - 22, fw, fh, r, "saída de " + semCodigo(ul.nome)); y -= h; } itens(iv, r); fundo(6); y -= 26; }
+  // v4: fotos ampliadas, 4 por pagina
   const cw = (W - 2 * M - 12) / 2, chh = 372;
   for (let i = 0; i < amp.length; i++) {
     if (i % 4 === 0) { nova(); t("FOTOS AMPLIADAS", M, y - 14, 14, B, OURO); const d2 = D.placa + " · " + D.data; t(d2, W - M - larg(d2, 10), y - 13, 10, F, CINZA); y -= 24; }
-    const { img, p, f } = amp[i], x = M + (i % 2) * (cw + 12), top = y - (i % 4 > 1 ? chh + 10 : 0), ah = chh - 40, vira = /romaneio/i.test(f.titulo) && img.height > img.width;
+    const { img, f, r, onde } = amp[i], x = M + (i % 2) * (cw + 12), top = y - (i % 4 > 1 ? chh + 10 : 0), ah = chh - 40;
     pg.drawRectangle({ x, y: top - chh, width: cw, height: chh, color: CARD });
-    const iw0 = vira ? img.height : img.width, ih0 = vira ? img.width : img.height, e = Math.min((cw - 16) / iw0, (ah - 8) / ih0), dw = iw0 * e, dh = ih0 * e, ix = x + (cw - dw) / 2, iy = top - 8 - (ah - 8 - dh) / 2 - dh;
-    if (vira) pg.drawImage(img, { x: ix + dw, y: iy, width: dh, height: dw, rotate: degrees(90) }); else pg.drawImage(img, { x: ix, y: iy, width: dw, height: dh });
-    t(cabe(f.titulo + (f.numero ? " nº " + f.numero : ""), 11, B, cw - 20), x + 10, top - chh + 24, 11, B); t(cabe((p.n ? "Parada " + p.n + " · " : "") + semCodigo(p.nome) + " · " + (f.semHora ? "foto sem horário" : diaBA(f.em) + " " + hhBA(f.em)), 9, F, cw - 20), x + 10, top - chh + 10, 9, F, CINZA);
+    const e = Math.min((cw - 16) / img.width, (ah - 8) / img.height), dw = img.width * e, dh = img.height * e, ix = x + (cw - dw) / 2, iy = top - 8 - (ah - 8 - dh) / 2 - dh;
+    pg.drawImage(img, { x: ix, y: iy, width: dw, height: dh });
+    t(cabe(f.titulo + (f.numero ? " nº " + f.numero : ""), 11, B, cw - 20), x + 10, top - chh + 24, 11, B); t(cabe((r.volta ? "Retorno" : "Trecho " + r.n) + " · " + onde + " · " + (f.semHora ? "foto sem horário" : diaBA(f.em) + " " + hhBA(f.em)), 9, F, cw - 20), x + 10, top - chh + 10, 9, F, CINZA);
   }
   const ps = pdf.getPages(); ps.forEach((p, i) => { pg = p; t("Horários de Brasília. Percurso, chegadas e saídas pelo rastreador; fotos enviadas pelo motorista. Emitido em " + D.emitido + ".", M, 14, 7.5, F, CINZA); const s = (i + 1) + "/" + ps.length; t(s, W - M - larg(s, 7.5), 14, 7.5, F, CINZA); });
   return await pdf.save();
@@ -413,7 +425,7 @@ function trechosDe(tv, plano, D) {
     const q = D.paradas[i + 1]; if (q) q.trecho = { n: i + 1, de, para: nome(i), txt, ini: saiu, fim: p.saida || p.chegada }; de = nome(i); saiu = p.saida || null;
   });
   const v = tv.tracking && tv.tracking.volta; if (v && v.chegou) { const m = saiu ? (Date.parse(v.chegou) - Date.parse(saiu)) / 6e4 : -1; D.volta = { volta: true, de, para: "Feira de Santana/BA", txt: [saiu ? "Saiu " + diaBA(saiu) + " " + hhBA(saiu) : "", "chegou " + (saiu && diaBA(saiu) === diaBA(v.chegou) ? "" : diaBA(v.chegou) + " ") + hhBA(v.chegou), m >= 0 ? durTxt(m) + " de viagem" : ""].filter(Boolean).join(" · ") }; }
-  for (const x of D.inter || []) { const k = ps.findIndex((p) => p.chegada && x.em <= Date.parse(p.saida || p.chegada) + 6e4); x.ond2 = k >= 0 ? "TRECHO " + (k + 1) : ps.some((p) => p.chegada) ? "RETORNO" : ""; }
+  for (const x of D.inter || []) { const k = ps.findIndex((p) => p.chegada && x.em <= Date.parse(p.saida || p.chegada) + 6e4); x.tr = k >= 0 ? k + 1 : ps.every((p) => p.chegada) ? 0 : ps.filter((p) => p.chegada).length + 1; }
 }
 const plural = (n, a, b) => n + " " + (n === 1 ? a : b);
 const resumoInter = (l) => { const a = l.filter((x) => /^Atraso/.test(x.tipo)).length, p = l.filter((x) => /^Parada/.test(x.tipo)).length, o = l.length - a - p; return [plural(a, "atraso", "atrasos"), plural(p, "parada fora do programado", "paradas fora do programado"), o ? plural(o, "outra ocorrência", "outras ocorrências") : ""].filter(Boolean).join(" · "); };
