@@ -133,7 +133,7 @@ const durTxt = (m) => { m = Math.max(0, Math.round(m)); return m < 60 ? m + " mi
 const nomeCid = (s) => { let c = String(s || "").replace(/`/g, "'").split(/ em /).pop().trim(); return c.toLowerCase().replace(/(^|[\s'])([a-zà-ú])/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(D[aeo]s?)\b/g, (x) => x.toLowerCase()).replace(/D'Á|D'á/g, "d'Á").replace(/\/([A-Za-z]{2})$/, (x) => x.toUpperCase()); };
 function intercorrencias(tv, plano, avisos, eventos, paradas, chamados) {
   const T = Date.parse, out = [], pts = tv.pontos || [], ini = T(tv.saida_em), fim = tv.encerrada_em ? T(tv.encerrada_em) : Infinity;
-  const noPonto = (a) => a.lat != null && pts.concat(tv.origem_lat != null ? [{ lat: tv.origem_lat, lng: tv.origem_lng, raio_km: 2 }] : []).some((p) => dkm(a.lat, a.lng, p.lat, p.lng) <= Math.max(0.6, Number(p.raio_km) || 0));
+  const noPonto = (a) => a.lat != null && pts.concat(tv.origem_lat != null ? [{ lat: tv.origem_lat, lng: tv.origem_lng, base: true }] : []).some((p) => dkm(a.lat, a.lng, p.lat, p.lng) <= (p.base ? 2 : 0.35));   // no patio do cliente (as localizacoes enviadas ficam a ate 180 m do ponto)
   const naEntrega = (m) => /entrega|cliente|descarga|dep[oó]sito|chegada|carregamento/i.test(m) && !/pernoite|fiscal/i.test(m);
   // 1) paradas: o motorista avisou (motivo) e/ou o rastreador viu (tempo); a mesma parada vira uma linha so
   const l = [];
