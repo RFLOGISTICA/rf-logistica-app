@@ -149,7 +149,7 @@ function intercorrencias(tv, plano, avisos, eventos, paradas, chamados) {
   for (let i = 0; i + 1 < l.length;) { const p = l[i], q = l[i + 1], cid = (z) => z.cid.split("/")[0], igual = !p.mot.length || !q.mot.length || p.mot.some((m) => q.mot.includes(m)); if (q.a < p.b - 6e4 || (q.a - p.b <= 3 * 6e4 && cid(p) === cid(q) && igual)) { p.b = Math.max(p.b, q.b); p.mot = [...new Set(p.mot.concat(q.mot))]; if (!/\//.test(p.cid)) p.cid = q.cid; l.splice(i + 1, 1); } else i++; }
   for (const x of l) {
     const c = chs.find((q) => !q.usado && !x.mot.length && q.a >= x.a - 30 * 6e4 && q.a <= x.b + 5 * 6e4); if (c) { c.usado = true; x.mot.push(c.t); }
-    if ((x.b - x.a) / 6e4 < 5 && !/fiscal|pol[ií]cia|acidente|pneu|quebr/i.test(x.mot.join(" "))) continue;
+    if ((x.b - x.a) / 6e4 < 5 && !x.mot.length) continue;
     out.push({ chave: "parada-" + Math.round(x.a / 6e4), ini: x.a, fim: x.b, em: x.a, tipo: /pernoite/i.test(x.mot.join(" ")) ? "Pernoite" : "Parada fora do programado", onde: x.cid, det: hhBA(new Date(x.a).toISOString()) + " às " + hhBA(new Date(x.b).toISOString()) + (diaBA(new Date(x.a).toISOString()) !== diaBA(new Date(x.b).toISOString()) ? " do dia " + diaBA(new Date(x.b).toISOString()) : "") + " (" + durTxt((x.b - x.a) / 6e4) + ")", motivo: x.mot.length ? x.mot.sort((p, q) => q.length - p.length)[0] : "" });
   }
   // 2) chamados que nao sao uma parada (bau trancado, alarme...)
