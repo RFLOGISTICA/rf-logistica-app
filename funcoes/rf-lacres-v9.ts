@@ -208,12 +208,12 @@ async function doDenis(b) {
   let tv = null, parada = null;
   if (eqp) {
     if (eLoc) return { ok: true, fora: true };
-    const pl = /\b([A-Z]{3})-?(\d[A-Z0-9]\d{2})\b/.exec(legenda.toUpperCase()), dt = /\b(\d{2})\/(\d{2})\b/.exec(legenda); if (!pl) return { ok: true, texto: AJ };
+    const pl = /\b([A-Z]{3})-?(\d[A-Z0-9]\d{2})\b/.exec(legenda.toUpperCase()), dt = /\b(\d{2})\/(\d{2})\b/.exec(legenda); if (!pl) return { ok: true, lacre: true, texto: AJ };
     const l = erroDe(await sb.from("torre_viagens").select(COLS).eq("modelo", "anjun").in("status", ["ativa", "concluida"]).eq("placa", pl[1] + pl[2]).not("saida_em", "is", null).order("saida_em", { ascending: false }).limit(10)) || [];
     if (!l.length) return { ok: true, fora: true };
-    tv = (dt ? l.find((v) => diaBA(v.saida_em) === dt[1] + "/" + dt[2]) : l[0]) || null; parada = tv ? paradaDaLegenda(tv, legenda) : null; if (!tv || parada == null) return { ok: true, texto: AJ };
+    tv = (dt ? l.find((v) => diaBA(v.saida_em) === dt[1] + "/" + dt[2]) : l[0]) || null; parada = tv ? paradaDaLegenda(tv, legenda) : null; if (!tv || parada == null) return { ok: true, lacre: true, texto: AJ };
   } else { tv = await viagemDo(String(b.login || ""), "", quando); if (!tv) return { ok: true, fora: true }; }
-  if (!eLoc && !b.b64) return { ok: true, texto: "Sou o Denis 🤖 da RF Logística. Nas entregas da Anjun mande, em cada parada: 🔒 foto do lacre que chegou, 🔒 foto do lacre novo, 📷 foto da fachada e 📍 localização. Não precisa de canhoto. Outros assuntos, fale com o Ravi." };
+  if (!eLoc && !b.b64) return { ok: true, lacre: true, texto: "Sou o Denis 🤖 da RF Logística. Nas entregas da Anjun mande, em cada parada: 🔒 foto do lacre que chegou, 🔒 foto do lacre novo, 📷 foto da fachada e 📍 localização. Não precisa de canhoto. Outros assuntos, fale com o Ravi." };
   const id = "denis-lacre-" + String(b.msg_id || crypto.randomUUID()).slice(-60), base = { viagem_id: tv.id, viagem_ref: tv.viagem_ref, placa: tv.placa, login: tv.motorista || b.login, enviado_por: b.quem || null, legenda, msg_id: id };
   let feito = "", aviso = "";
   if (eLoc) {
@@ -235,7 +235,7 @@ async function doDenis(b) {
   await sb.from("rf_dossies").update({ refazer: true }).eq("viagem_id", tv.id);
   const l = erroDe(await sb.from("rf_lacres").select("tipo,momento").eq("viagem_id", tv.id).eq("parada", parada)) || [], tem = (m) => l.some((f) => f.momento === m);
   const falta = parada === 0 ? [tem("saida") ? "" : "🔒 lacre da saída"] : [tem("chegada") ? "" : "🔒 lacre que chegou", tem("novo") || parada >= (tv.pontos || []).length ? "" : "🔒 lacre novo", tem("fachada") ? "" : "📷 fachada", l.some((f) => f.tipo === "local") ? "" : "📍 localização"], f2 = falta.filter(Boolean);
-  return { ok: true, texto: (feito ? "✅ " + feito + (/^.. (Lacre|Local)/u.test(feito) && !/^📍/u.test(feito) ? " guardado" : " guardada") + " — " + nomeParada(tv, parada) + "." : "") + aviso + (f2.length ? "\nFalta desta entrega: " + f2.join(", ") + "." : parada ? "\nEntrega completa. Obrigado!" : "") };
+  return { ok: true, lacre: true, texto: (feito ? "✅ " + feito + (/^.. (Lacre|Local)/u.test(feito) && !/^📍/u.test(feito) ? " guardado" : " guardada") + " — " + nomeParada(tv, parada) + "." : "") + aviso + (f2.length ? "\nFalta desta entrega: " + f2.join(", ") + "." : parada ? "\nEntrega completa. Obrigado!" : "") };
 }
 async function mensagem(b) {
   const quando = Number(b.ts) > 1e12 ? Number(b.ts) : Date.now(); let quem = null;
